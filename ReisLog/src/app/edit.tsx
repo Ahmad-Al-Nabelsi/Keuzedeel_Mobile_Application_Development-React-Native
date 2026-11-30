@@ -18,11 +18,18 @@ import {
   placeTypes,
   visitOptions,
   type Place,
+  type PlacePhoto,
   type PlaceType,
   type VisitStatus,
 } from "../lib/model";
 
 import { usePlaces } from "../lib/store";
+
+import {
+  getPhotoUri,
+  removePhotoFile,
+  savePhotoFile,
+} from "../lib/photos";
 
 export default function EditScreen() {
     const { id } = useLocalSearchParams<{ id?: string }>();
@@ -51,10 +58,11 @@ const [selectedPhotos, setSelectedPhotos] = useState<
 >([]);
 
 const [pickingPhotos, setPickingPhotos] = useState(false);
+const [isSaving, setIsSaving] = useState(false);
 const pickerBusy = useRef(false);
 
 async function pickPhotos() {
-  if (pickerBusy.current) return;
+  if (pickerBusy.current || saving.current) return;
 
   pickerBusy.current = true;
   setPickingPhotos(true);
@@ -83,8 +91,8 @@ async function pickPhotos() {
   }
 }
 
-function handleSave() {
-  if (saving.current) return;
+async function handleSave() {
+  if (saving.current || pickerBusy.current) return;
 
   if (!name.trim() || !country.trim() || !city.trim()) {
     Alert.alert(
@@ -95,30 +103,49 @@ function handleSave() {
   }
 
   saving.current = true;
+  setIsSaving(true);
 
   const now = Date.now();
+  const newPhotos: PlacePhoto[] = [];
 
   const place: Place = {
-  ...original,
-  id: original?.id ?? `${now}-${Math.random().toString(36).slice(2)}`,
-  name: name.trim(),
-  country: country.trim(),
-  city: city.trim(),
-  address: address.trim(),
-  kind,
-  status,
-  note: note.trim(),
-  createdAt: original?.createdAt ?? now,
-};
+    ...original,
+    id: original?.id ?? `${now}-${Math.random().toString(36).slice(2)}`,
+    name: name.trim(),
+    country: country.trim(),
+    city: city.trim(),
+    address: address.trim(),
+    kind,
+    status,
+    note: note.trim(),
+    createdAt: original?.createdAt ?? now,
+  };
 
   try {
-    savePlace(place);
+    for (const selectedPhoto of selectedPhotos) {
+      const photo = await savePhotoFile(selectedPhoto.uri);
+      newPhotos.push(photo);
+    }
+
+    savePlace({
+      ...place,
+      photos: [...(original?.photos ?? []), ...newPhotos],
+    });
   } catch {
+    for (const photo of newPhotos) {
+      try {
+        removePhotoFile(photo);
+      } catch (error) {
+        console.warn("Tijdelijk fotobestand opruimen mislukt.", error);
+      }
+    }
+
     saving.current = false;
+    setIsSaving(false);
 
     Alert.alert(
       "Opslaan mislukt",
-      "Je invoer blijft staan. Probeer opnieuw."
+      "De plek kon niet worden opgeslagen. Je invoer blijft staan. Probeer opnieuw."
     );
     return;
   }
@@ -267,14 +294,28 @@ if (id && !original) {
 
 <Text style={styles.label}>Foto's</Text>
 
+{(original?.photos?.length ?? 0) > 0 && (
+  <View style={styles.photoList}>
+    {original?.photos?.map((photo, index) => (
+      <Image
+        key={photo.id}
+        source={{ uri: getPhotoUri(photo) }}
+        style={styles.photoPreview}
+        accessibilityLabel={`Opgeslagen foto ${index + 1}`}
+      />
+    ))}
+  </View>
+)}
+
 <Button
   title={pickingPhotos ? "Even wachten..." : "Foto's kiezen"}
   color="#126B65"
-  disabled={pickingPhotos}
+  disabled={pickingPhotos || isSaving}
   onPress={pickPhotos}
 />
 
-{selectedPhotos.length === 0 ? (
+{selectedPhotos.length === 0 &&
+(original?.photos?.length ?? 0) === 0 ? (
   <Text>Nog geen foto's gekozen.</Text>
 ) : (
   <View style={styles.photoList}>
@@ -290,14 +331,16 @@ if (id && !original) {
 )}
 
 <Button
-  title="Plek opslaan"
+  title={isSaving ? "Bezig met opslaan..." : "Plek opslaan"}
   color="#126B65"
+  disabled={isSaving || pickingPhotos}
   onPress={handleSave}
 />
 
         <Button
           title="Terug naar overzicht"
           color="#126B65"
+          disabled={isSaving}
           onPress={() => router.back()}
         />
       </ScrollView>
