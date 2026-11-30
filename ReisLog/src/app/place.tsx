@@ -1,5 +1,13 @@
 import { router, useLocalSearchParams } from "expo-router";
-import { Alert, Button, ScrollView, StyleSheet, Text, View } from "react-native";
+import { 
+  Alert, 
+  Button, 
+  Image,
+  ScrollView, 
+  StyleSheet, 
+  Text, 
+  View } from "react-native";
+  import { getPhotoUri } from "../lib/photos";
 import { usePlaces } from "../lib/store";
 
 export default function PlaceScreen() {
@@ -86,6 +94,27 @@ export default function PlaceScreen() {
         </Text>
       </View>
 
+      <View style={styles.card}>
+  <Text style={styles.label}>Foto's</Text>
+
+  {(place.photos?.length ?? 0) === 0 ? (
+    <Text style={styles.description}>
+      Geen foto's toegevoegd.
+    </Text>
+  ) : (
+    <View style={styles.photoGallery}>
+      {place.photos?.map((photo, index) => (
+        <Image
+          key={photo.id}
+          source={{ uri: getPhotoUri(photo) }}
+          style={styles.photo}
+          accessibilityLabel={`Foto ${index + 1} van ${place.name}`}
+        />
+      ))}
+    </View>
+  )}
+</View>
+
       <Button
   title="Plek bewerken"
   color="#126B65"
@@ -142,4 +171,14 @@ const styles = StyleSheet.create({
     padding: 20,
     gap: 10,
   },
+
+  photoGallery: {
+  gap: 12,
+},
+photo: {
+  width: "100%",
+  height: 220,
+  borderRadius: 12,
+  resizeMode: "cover",
+},
 });
