@@ -33,3 +33,11 @@ export function getPhotoUri(photo: PlacePhoto): string {
 
   return new File(directory, photo.fileName).uri;
 }
+
+export function removePhotoFile(photo: PlacePhoto): void {
+  const file = new File(getPhotoDirectory(), photo.fileName);
+
+  if (file.exists) {
+    file.delete();
+  }
+}
