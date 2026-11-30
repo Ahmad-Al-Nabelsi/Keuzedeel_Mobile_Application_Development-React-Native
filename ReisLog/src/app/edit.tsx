@@ -91,6 +91,48 @@ async function pickPhotos() {
   }
 }
 
+async function takePhoto() {
+  if (pickerBusy.current || saving.current) return;
+
+  pickerBusy.current = true;
+  setPickingPhotos(true);
+
+  try {
+    const permission =
+      await ImagePicker.requestCameraPermissionsAsync();
+
+    if (!permission.granted) {
+      Alert.alert(
+        "Geen toegang tot de camera",
+        permission.canAskAgain
+          ? "Geef toestemming om een foto te maken."
+          : "Geef Expo Go toegang tot de camera via de instellingen van je telefoon."
+      );
+      return;
+    }
+
+    const result = await ImagePicker.launchCameraAsync({
+      mediaTypes: ["images"],
+      quality: 0.8,
+    });
+
+    if (result.canceled) return;
+
+    setSelectedPhotos((current) => [
+      ...current,
+      ...result.assets,
+    ]);
+  } catch {
+    Alert.alert(
+      "Foto maken mislukt",
+      "De camera kon niet worden gebruikt. Probeer opnieuw."
+    );
+  } finally {
+    pickerBusy.current = false;
+    setPickingPhotos(false);
+  }
+}
+
 async function handleSave() {
   if (saving.current || pickerBusy.current) return;
 
@@ -312,6 +354,13 @@ if (id && !original) {
   color="#126B65"
   disabled={pickingPhotos || isSaving}
   onPress={pickPhotos}
+/>
+
+<Button
+  title="Foto maken"
+  color="#126B65"
+  disabled={pickingPhotos || isSaving}
+  onPress={takePhoto}
 />
 
 {selectedPhotos.length === 0 &&
