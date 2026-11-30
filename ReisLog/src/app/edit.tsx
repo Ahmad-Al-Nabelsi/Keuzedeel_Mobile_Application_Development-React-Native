@@ -1,3 +1,4 @@
+import * as ImagePicker from "expo-image-picker";
 import { useRef, useState } from "react";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import {
@@ -11,6 +12,7 @@ import {
   TextInput,
   View,
   Alert,
+  Image,
 } from "react-native";
 import {
   placeTypes,
@@ -43,6 +45,43 @@ const [status, setStatus] = useState<VisitStatus>(
 );
 
 const [note, setNote] = useState(original?.note ?? "");
+
+const [selectedPhotos, setSelectedPhotos] = useState<
+  ImagePicker.ImagePickerAsset[]
+>([]);
+
+const [pickingPhotos, setPickingPhotos] = useState(false);
+const pickerBusy = useRef(false);
+
+async function pickPhotos() {
+  if (pickerBusy.current) return;
+
+  pickerBusy.current = true;
+  setPickingPhotos(true);
+
+  try {
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ["images"],
+      allowsMultipleSelection: true,
+      quality: 0.8,
+    });
+
+    if (result.canceled) return;
+
+    setSelectedPhotos((current) => [
+      ...current,
+      ...result.assets,
+    ]);
+  } catch {
+    Alert.alert(
+      "Foto's kiezen mislukt",
+      "De fotobibliotheek kon niet worden geopend. Probeer opnieuw."
+    );
+  } finally {
+    pickerBusy.current = false;
+    setPickingPhotos(false);
+  }
+}
 
 function handleSave() {
   if (saving.current) return;
@@ -226,6 +265,30 @@ if (id && !original) {
   maxLength={2000}
 />
 
+<Text style={styles.label}>Foto's</Text>
+
+<Button
+  title={pickingPhotos ? "Even wachten..." : "Foto's kiezen"}
+  color="#126B65"
+  disabled={pickingPhotos}
+  onPress={pickPhotos}
+/>
+
+{selectedPhotos.length === 0 ? (
+  <Text>Nog geen foto's gekozen.</Text>
+) : (
+  <View style={styles.photoList}>
+    {selectedPhotos.map((photo, index) => (
+      <Image
+        key={`${photo.uri}-${index}`}
+        source={{ uri: photo.uri }}
+        style={styles.photoPreview}
+        accessibilityLabel={`Gekozen foto ${index + 1}`}
+      />
+    ))}
+  </View>
+)}
+
 <Button
   title="Plek opslaan"
   color="#126B65"
@@ -301,6 +364,17 @@ selectedOptionText: {
 notes: {
   minHeight: 110,
   textAlignVertical: "top",
+},
+photoList: {
+  flexDirection: "row",
+  flexWrap: "wrap",
+  gap: 12,
+},
+photoPreview: {
+  width: 120,
+  height: 120,
+  borderRadius: 12,
+  resizeMode: "cover",
 },
 
 });
