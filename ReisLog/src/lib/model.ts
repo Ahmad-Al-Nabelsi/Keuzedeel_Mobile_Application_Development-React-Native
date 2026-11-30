@@ -17,6 +17,11 @@ export type PlaceType = (typeof placeTypes)[number];
 
 export type VisitStatus = (typeof visitOptions)[number]["value"];
 
+export type PlacePhoto = {
+  id: string;
+  fileName: string;
+};
+
 export type Place = {
   id: string;
   name: string;
@@ -27,6 +32,7 @@ export type Place = {
   status: VisitStatus;
   note: string;
   createdAt: number;
+  photos?: PlacePhoto[];
 };
 
 export function normalizeName(value: string) {
