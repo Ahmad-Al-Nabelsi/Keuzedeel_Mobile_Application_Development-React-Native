@@ -1,3 +1,4 @@
+import * as Location from "expo-location";
 import * as ImagePicker from "expo-image-picker";
 import { useRef, useState } from "react";
 import { router, Stack, useLocalSearchParams } from "expo-router";
@@ -21,6 +22,7 @@ import {
   type PlacePhoto,
   type PlaceType,
   type VisitStatus,
+  type PlaceLocation,
 } from "../lib/model";
 
 import { usePlaces } from "../lib/store";
@@ -42,6 +44,13 @@ const [name, setName] = useState(original?.name ?? "");
 const [country, setCountry] = useState(original?.country ?? "");
 const [city, setCity] = useState(original?.city ?? "");
 const [address, setAddress] = useState(original?.address ?? "");
+
+const [location, setLocation] = useState<PlaceLocation | undefined>(
+  original?.location
+);
+
+const [locating, setLocating] = useState(false);
+const locationBusy = useRef(false);
 
 const [kind, setKind] = useState<PlaceType>(
   original?.kind ?? "Bezienswaardigheid"
@@ -161,8 +170,71 @@ async function takePhoto() {
   }
 }
 
+async function captureLocation() {
+  if (
+    locationBusy.current ||
+    saving.current ||
+    pickerBusy.current
+  ) {
+    return;
+  }
+
+  locationBusy.current = true;
+  setLocating(true);
+
+  try {
+    const permission =
+      await Location.requestForegroundPermissionsAsync();
+
+    if (!permission.granted) {
+      Alert.alert(
+        "Geen toegang tot locatie",
+        permission.canAskAgain
+          ? "Geef toestemming om je huidige locatie te bewaren."
+          : "Geef Expo Go toegang tot je locatie via de instellingen van je telefoon."
+      );
+      return;
+    }
+
+    const enabled = await Location.hasServicesEnabledAsync();
+
+    if (!enabled) {
+      Alert.alert(
+        "Locatie staat uit",
+        "Zet locatievoorzieningen aan op je telefoon en probeer opnieuw."
+      );
+      return;
+    }
+
+    const position = await Location.getCurrentPositionAsync({
+      accuracy: Location.Accuracy.Balanced,
+    });
+
+    setLocation({
+      latitude: position.coords.latitude,
+      longitude: position.coords.longitude,
+      accuracy: position.coords.accuracy,
+      capturedAt: position.timestamp,
+    });
+  } catch {
+    Alert.alert(
+      "Locatie ophalen mislukt",
+      "Je locatie kon niet worden bepaald. Probeer opnieuw."
+    );
+  } finally {
+    locationBusy.current = false;
+    setLocating(false);
+  }
+}
+
 async function handleSave() {
-  if (saving.current || pickerBusy.current) return;
+  if (
+  saving.current ||
+  pickerBusy.current ||
+  locationBusy.current
+) {
+  return;
+}
 
   if (!name.trim() || !country.trim() || !city.trim()) {
     Alert.alert(
@@ -185,6 +257,7 @@ async function handleSave() {
     country: country.trim(),
     city: city.trim(),
     address: address.trim(),
+    location,
     kind,
     status,
     note: note.trim(),
@@ -311,6 +384,46 @@ if (id && !original) {
   accessibilityLabel="Adres"
   maxLength={250}
 />
+
+<Text style={styles.label}>Locatie</Text>
+
+<Button
+  title={
+    locating
+      ? "Locatie ophalen..."
+      : "Huidige locatie bewaren"
+  }
+  color="#126B65"
+  disabled={locating || isSaving || pickingPhotos}
+  onPress={captureLocation}
+/>
+
+{location ? (
+  <View>
+    <Text>
+      Breedtegraad: {location.latitude.toFixed(6)}
+    </Text>
+
+    <Text>
+      Lengtegraad: {location.longitude.toFixed(6)}
+    </Text>
+
+    <Text>
+      {location.accuracy === null
+        ? "Nauwkeurigheid onbekend."
+        : `Geschatte nauwkeurigheid: ${Math.round(
+            location.accuracy
+          )} meter.`}
+    </Text>
+
+    <Text>
+      Het ingevulde adres blijft staan. Of het adres bij deze
+      locatie hoort, is nog niet gecontroleerd.
+    </Text>
+  </View>
+) : (
+  <Text>Nog geen locatie toegevoegd.</Text>
+)}
 
 <Text style={styles.label}>Soort plek</Text>
 <View style={styles.choices}>
@@ -454,7 +567,7 @@ if (id && !original) {
 <Button
   title={isSaving ? "Bezig met opslaan..." : "Plek opslaan"}
   color="#126B65"
-  disabled={isSaving || pickingPhotos}
+  disabled={isSaving || pickingPhotos || locating}
   onPress={handleSave}
 />
 
