@@ -22,6 +22,13 @@ export type PlacePhoto = {
   fileName: string;
 };
 
+export type PlaceLocation = {
+  latitude: number;
+  longitude: number;
+  accuracy: number | null;
+  capturedAt: number;
+};
+
 export type Place = {
   id: string;
   name: string;
@@ -33,6 +40,7 @@ export type Place = {
   note: string;
   createdAt: number;
   photos?: PlacePhoto[];
+  location?: PlaceLocation;
 };
 
 export function normalizeName(value: string) {
