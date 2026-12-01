@@ -53,6 +53,10 @@ const [status, setStatus] = useState<VisitStatus>(
 
 const [note, setNote] = useState(original?.note ?? "");
 
+const [savedPhotos, setSavedPhotos] = useState<PlacePhoto[]>(
+  original?.photos ?? []
+);
+
 const [selectedPhotos, setSelectedPhotos] = useState<
   ImagePicker.ImagePickerAsset[]
 >([]);
@@ -60,6 +64,30 @@ const [selectedPhotos, setSelectedPhotos] = useState<
 const [pickingPhotos, setPickingPhotos] = useState(false);
 const [isSaving, setIsSaving] = useState(false);
 const pickerBusy = useRef(false);
+
+function confirmRemovePhoto(onConfirm: () => void) {
+  if (saving.current || pickerBusy.current) return;
+
+  Alert.alert(
+    "Foto weghalen?",
+    "Wil je deze foto weghalen? Bewaar de wijziging daarna met Plek opslaan.",
+    [
+      {
+        text: "Annuleren",
+        style: "cancel",
+      },
+      {
+        text: "Weghalen",
+        style: "destructive",
+        onPress: () => {
+          if (saving.current || pickerBusy.current) return;
+
+          onConfirm();
+        },
+      },
+    ]
+  );
+}
 
 async function pickPhotos() {
   if (pickerBusy.current || saving.current) return;
@@ -171,7 +199,7 @@ async function handleSave() {
 
     savePlace({
       ...place,
-      photos: [...(original?.photos ?? []), ...newPhotos],
+      photos: [...savedPhotos, ...newPhotos],
     });
   } catch {
     for (const photo of newPhotos) {
@@ -191,6 +219,18 @@ async function handleSave() {
     );
     return;
   }
+
+  const removedPhotos = (original?.photos ?? []).filter(
+  (photo) => !savedPhotos.some((item) => item.id === photo.id)
+);
+
+for (const photo of removedPhotos) {
+  try {
+    removePhotoFile(photo);
+  } catch (error) {
+    console.warn("Fotobestand opruimen mislukt.", error);
+  }
+}
 
   router.dismissTo("/");
 }
@@ -336,15 +376,29 @@ if (id && !original) {
 
 <Text style={styles.label}>Foto's</Text>
 
-{(original?.photos?.length ?? 0) > 0 && (
+{savedPhotos.length > 0 && (
   <View style={styles.photoList}>
-    {original?.photos?.map((photo, index) => (
-      <Image
-        key={photo.id}
-        source={{ uri: getPhotoUri(photo) }}
-        style={styles.photoPreview}
-        accessibilityLabel={`Opgeslagen foto ${index + 1}`}
-      />
+    {savedPhotos.map((photo, index) => (
+      <View key={photo.id} style={styles.photoItem}>
+        <Image
+          source={{ uri: getPhotoUri(photo) }}
+          style={styles.photoPreview}
+          accessibilityLabel={`Opgeslagen foto ${index + 1}`}
+        />
+
+        <Button
+          title="Weghalen"
+          color="#9F3E37"
+          disabled={isSaving || pickingPhotos}
+          onPress={() =>
+            confirmRemovePhoto(() => {
+              setSavedPhotos((current) =>
+                current.filter((item) => item.id !== photo.id)
+              );
+            })
+          }
+        />
+      </View>
     ))}
   </View>
 )}
@@ -363,18 +417,36 @@ if (id && !original) {
   onPress={takePhoto}
 />
 
-{selectedPhotos.length === 0 &&
-(original?.photos?.length ?? 0) === 0 ? (
+{selectedPhotos.length === 0 && savedPhotos.length === 0 && (
   <Text>Nog geen foto's gekozen.</Text>
-) : (
+)}
+
+{selectedPhotos.length > 0 && (
   <View style={styles.photoList}>
     {selectedPhotos.map((photo, index) => (
-      <Image
+      <View
         key={`${photo.uri}-${index}`}
-        source={{ uri: photo.uri }}
-        style={styles.photoPreview}
-        accessibilityLabel={`Gekozen foto ${index + 1}`}
-      />
+        style={styles.photoItem}
+      >
+        <Image
+          source={{ uri: photo.uri }}
+          style={styles.photoPreview}
+          accessibilityLabel={`Gekozen foto ${index + 1}`}
+        />
+
+        <Button
+          title="Weghalen"
+          color="#9F3E37"
+          disabled={isSaving || pickingPhotos}
+          onPress={() =>
+            confirmRemovePhoto(() => {
+              setSelectedPhotos((current) =>
+                current.filter((item) => item !== photo)
+              );
+            })
+          }
+        />
+      </View>
     ))}
   </View>
 )}
@@ -467,6 +539,11 @@ photoPreview: {
   height: 120,
   borderRadius: 12,
   resizeMode: "cover",
+},
+
+photoItem: {
+  width: 120,
+  gap: 6,
 },
 
 });
