@@ -232,6 +232,58 @@ async function confirmLocationAddress(
   });
 }
 
+function confirmRemoveLocation() {
+  if (
+    !location ||
+    saving.current ||
+    locationBusy.current ||
+    pickerBusy.current
+  ) {
+    return;
+  }
+
+  Alert.alert(
+    "Locatie verwijderen?",
+    "De locatie wordt direct verwijderd. Het ingevulde adres blijft staan.",
+    [
+      {
+        text: "Annuleren",
+        style: "cancel",
+      },
+      {
+        text: "Verwijderen",
+        style: "destructive",
+        onPress: () => {
+          if (
+            saving.current ||
+            locationBusy.current ||
+            pickerBusy.current
+          ) {
+            return;
+          }
+
+          try {
+            if (original) {
+              const updatedPlace = { ...original };
+
+              delete updatedPlace.location;
+
+              savePlace(updatedPlace);
+            }
+
+            setLocation(undefined);
+          } catch {
+            Alert.alert(
+              "Verwijderen mislukt",
+              "De locatie kon niet worden verwijderd. Probeer opnieuw."
+            );
+          }
+        },
+      },
+    ]
+  );
+}
+
 async function captureLocation() {
   if (
     locationBusy.current ||
@@ -518,6 +570,15 @@ is een schatting.
   </View>
 ) : (
   <Text>Nog geen locatie toegevoegd.</Text>
+)}
+
+{location && (
+  <Button
+    title="Locatie verwijderen"
+    color="#9F3E37"
+    disabled={locating || isSaving || pickingPhotos}
+    onPress={confirmRemoveLocation}
+  />
 )}
 
 <Text style={styles.label}>Soort plek</Text>
