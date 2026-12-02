@@ -94,6 +94,39 @@ export default function PlaceScreen() {
         </Text>
       </View>
 
+<View style={styles.card}>
+  <Text style={styles.label}>Opgeslagen locatie</Text>
+
+  {place.location ? (
+    <>
+      <Text style={styles.description}>
+        Breedtegraad: {place.location.latitude.toFixed(6)}
+      </Text>
+
+      <Text style={styles.description}>
+        Lengtegraad: {place.location.longitude.toFixed(6)}
+      </Text>
+
+      <Text style={styles.description}>
+        {place.location.accuracy === null
+          ? "Nauwkeurigheid onbekend."
+          : `Geschatte nauwkeurigheid: ${Math.round(
+              place.location.accuracy
+            )} meter.`}
+      </Text>
+
+      <Text style={styles.description}>
+        Vastgelegd op:{" "}
+        {new Date(place.location.capturedAt).toLocaleString("nl-NL")}
+      </Text>
+    </>
+  ) : (
+    <Text style={styles.description}>
+      Geen locatie toegevoegd.
+    </Text>
+  )}
+</View>
+
       <View style={styles.card}>
   <Text style={styles.label}>Foto's</Text>
 
