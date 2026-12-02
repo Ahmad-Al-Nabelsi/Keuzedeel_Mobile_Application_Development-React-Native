@@ -33,6 +33,8 @@ import {
   savePhotoFile,
 } from "../lib/photos";
 
+import { checkAddressLocation } from "../lib/location";
+
 export default function EditScreen() {
     const { id } = useLocalSearchParams<{ id?: string }>();
 const { places, savePlace } = usePlaces();
@@ -170,6 +172,66 @@ async function takePhoto() {
   }
 }
 
+async function confirmLocationAddress(
+  candidate: PlaceLocation,
+  enteredAddress: string,
+  enteredCity: string,
+  enteredCountry: string
+): Promise<boolean> {
+  
+  if (!enteredAddress.trim()) {
+  return true;
+}
+
+  const result = await checkAddressLocation(
+    enteredAddress,
+    enteredCity,
+    enteredCountry,
+    candidate
+  );
+
+  if (result.status === "near") {
+    return true;
+  }
+
+  const enteredLocation = [
+    enteredAddress,
+    enteredCity,
+    enteredCountry,
+  ]
+    .map((value) => value.trim())
+    .filter(Boolean)
+    .join(", ");
+
+  const message =
+    result.status === "far"
+      ? `De locatie ligt ongeveer ${result.distanceMeters} meter van het gevonden adres. Ze komen mogelijk niet overeen.`
+      : "Het adres kon niet betrouwbaar met de locatie worden vergeleken.";
+
+  return new Promise<boolean>((resolve) => {
+    Alert.alert(
+      result.status === "far"
+        ? "Adres en locatie verschillen"
+        : "Adres niet gecontroleerd",
+      `${message}\n\nIngevoerd: ${
+        enteredLocation || "Geen adres ingevuld"
+      }\n\nWil je de locatie toch bij deze plek gebruiken? Het ingevulde adres blijft staan.`,
+      [
+        {
+          text: "Annuleren",
+          style: "cancel",
+          onPress: () => resolve(false),
+        },
+        {
+          text: "Toch gebruiken",
+          onPress: () => resolve(true),
+        },
+      ],
+      { cancelable: false }
+    );
+  });
+}
+
 async function captureLocation() {
   if (
     locationBusy.current ||
@@ -210,12 +272,23 @@ async function captureLocation() {
       accuracy: Location.Accuracy.Balanced,
     });
 
-    setLocation({
-      latitude: position.coords.latitude,
-      longitude: position.coords.longitude,
-      accuracy: position.coords.accuracy,
-      capturedAt: position.timestamp,
-    });
+   const candidate: PlaceLocation = {
+  latitude: position.coords.latitude,
+  longitude: position.coords.longitude,
+  accuracy: position.coords.accuracy,
+  capturedAt: position.timestamp,
+};
+
+const accepted = await confirmLocationAddress(
+  candidate,
+  address,
+  city,
+  country
+);
+
+if (accepted) {
+  setLocation(candidate);
+}
   } catch {
     Alert.alert(
       "Locatie ophalen mislukt",
@@ -265,6 +338,20 @@ async function handleSave() {
   };
 
   try {
+    if (location) {
+  const accepted = await confirmLocationAddress(
+    location,
+    place.address,
+    place.city,
+    place.country
+  );
+
+  if (!accepted) {
+    saving.current = false;
+    setIsSaving(false);
+    return;
+  }
+}
     for (const selectedPhoto of selectedPhotos) {
       const photo = await savePhotoFile(selectedPhoto.uri);
       newPhotos.push(photo);
@@ -332,17 +419,21 @@ if (id && !original) {
         <Stack.Screen
   options={{
     title: original ? "Plek bewerken" : "Nieuwe plek",
+    gestureEnabled: !locating && !isSaving,
+headerBackVisible: !locating && !isSaving,
   }}
 />
 
       <ScrollView
         contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled"
+        pointerEvents={locating || isSaving ? "none" : "auto"}
       >
         <Text style={styles.title}>Plekgegevens</Text>
 
         <Text style={styles.label}>Naam *</Text>
         <TextInput
+        editable={!locating && !isSaving}
           style={styles.input}
           value={name}
           onChangeText={setName}
@@ -354,6 +445,7 @@ if (id && !original) {
 
         <Text style={styles.label}>Land *</Text>
         <TextInput
+        editable={!locating && !isSaving}
           style={styles.input}
           value={country}
           onChangeText={setCountry}
@@ -365,6 +457,7 @@ if (id && !original) {
 
         <Text style={styles.label}>Stad *</Text>
         <TextInput
+        editable={!locating && !isSaving}
           style={styles.input}
           value={city}
           onChangeText={setCity}
@@ -376,6 +469,7 @@ if (id && !original) {
 
         <Text style={styles.label}>Adres</Text>
 <TextInput
+editable={!locating && !isSaving}
   style={styles.input}
   value={address}
   onChangeText={setAddress}
@@ -417,8 +511,9 @@ if (id && !original) {
     </Text>
 
     <Text>
-      Het ingevulde adres blijft staan. Of het adres bij deze
-      locatie hoort, is nog niet gecontroleerd.
+      Het ingevulde adres blijft staan. Bij ophalen en opslaan
+vergelijken we het adres met de locatie. Deze controle
+is een schatting.
     </Text>
   </View>
 ) : (
@@ -477,6 +572,7 @@ if (id && !original) {
 
 <Text style={styles.label}>Notities</Text>
 <TextInput
+editable={!locating && !isSaving}
   style={[styles.input, styles.notes]}
   value={note}
   onChangeText={setNote}
