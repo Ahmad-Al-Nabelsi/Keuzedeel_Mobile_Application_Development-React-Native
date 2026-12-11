@@ -30,6 +30,9 @@ export type PlaceLocation = {
   source?: "device" | "address";
 };
 
+// Allowed rating values for a place
+export type PlaceRating = 1 | 2 | 3 | 4 | 5;
+
 export type Place = {
   id: string;
   name: string;
@@ -42,6 +45,9 @@ export type Place = {
   createdAt: number;
   photos?: PlacePhoto[];
   location?: PlaceLocation;
+    // Optional fields keep existing saved places compatible
+  rating?: PlaceRating;
+  favorite?: boolean;
 };
 
 export function normalizeName(value: string) {
