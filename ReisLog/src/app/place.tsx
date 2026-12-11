@@ -1,50 +1,54 @@
+// Imports
 import { router, useLocalSearchParams } from "expo-router";
-import { 
-  Alert, 
-  Button, 
-  Image,
-  ScrollView, 
-  StyleSheet, 
-  Text, 
-  View } from "react-native";
-  import { getPhotoUri } from "../lib/photos";
+import {
+  Alert,
+  Button,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View
+} from "react-native";
+// Photo rendering belongs to the photo feature
+import { PhotoGallery } from "../features/Photos";
 import { usePlaces } from "../lib/store";
 
+// Find the selected place
 export default function PlaceScreen() {
   const { id } = useLocalSearchParams<{ id?: string }>();
   const { places, removePlace } = usePlaces();
 
   const place = places.find((item) => item.id === id);
 
+  // Confirm and delete the selected place
   function confirmDelete(placeId: string, placeName: string) {
-  Alert.alert(
-    "Plek verwijderen?",
-    `Wil je “${placeName}” verwijderen?`,
-    [
-      {
-        text: "Annuleren",
-        style: "cancel",
-      },
-      {
-        text: "Verwijderen",
-        style: "destructive",
-        onPress: () => {
-          try {
-            removePlace(placeId);
-          } catch {
-            Alert.alert(
-              "Verwijderen mislukt",
-              "De plek kon niet worden verwijderd. Probeer opnieuw."
-            );
-            return;
-          }
-
-          router.dismissTo("/");
+    Alert.alert(
+      "Plek verwijderen?",
+      `Wil je “${placeName}” verwijderen?`,
+      [
+        {
+          text: "Annuleren",
+          style: "cancel",
         },
-      },
-    ]
-  );
-}
+        {
+          text: "Verwijderen",
+          style: "destructive",
+          onPress: () => {
+            try {
+              removePlace(placeId);
+            } catch {
+              Alert.alert(
+                "Verwijderen mislukt",
+                "De plek kon niet worden verwijderd. Probeer opnieuw."
+              );
+              return;
+            }
+
+            router.dismissTo("/");
+          },
+        },
+      ]
+    );
+  }
 
   if (!place) {
     return (
@@ -94,76 +98,58 @@ export default function PlaceScreen() {
         </Text>
       </View>
 
-<View style={styles.card}>
-  <Text style={styles.label}>Opgeslagen locatie</Text>
-
-  {place.location ? (
-    <>
-      <Text style={styles.description}>
-        Breedtegraad: {place.location.latitude.toFixed(6)}
-      </Text>
-
-      <Text style={styles.description}>
-        Lengtegraad: {place.location.longitude.toFixed(6)}
-      </Text>
-
-      <Text style={styles.description}>
-        {place.location.accuracy === null
-          ? "Nauwkeurigheid onbekend."
-          : `Geschatte nauwkeurigheid: ${Math.round(
-              place.location.accuracy
-            )} meter.`}
-      </Text>
-
-      <Text style={styles.description}>
-        Vastgelegd op:{" "}
-        {new Date(place.location.capturedAt).toLocaleString("nl-NL")}
-      </Text>
-    </>
-  ) : (
-    <Text style={styles.description}>
-      Geen locatie toegevoegd.
-    </Text>
-  )}
-</View>
-
       <View style={styles.card}>
-  <Text style={styles.label}>Foto's</Text>
+        <Text style={styles.label}>Opgeslagen locatie</Text>
 
-  {(place.photos?.length ?? 0) === 0 ? (
-    <Text style={styles.description}>
-      Geen foto's toegevoegd.
-    </Text>
-  ) : (
-    <View style={styles.photoGallery}>
-      {place.photos?.map((photo, index) => (
-        <Image
-          key={photo.id}
-          source={{ uri: getPhotoUri(photo) }}
-          style={styles.photo}
-          accessibilityLabel={`Foto ${index + 1} van ${place.name}`}
-        />
-      ))}
-    </View>
-  )}
-</View>
+        {place.location ? (
+          <>
+            <Text style={styles.description}>
+              Breedtegraad: {place.location.latitude.toFixed(6)}
+            </Text>
+
+            <Text style={styles.description}>
+              Lengtegraad: {place.location.longitude.toFixed(6)}
+            </Text>
+
+            <Text style={styles.description}>
+              {place.location.accuracy === null
+                ? "Nauwkeurigheid onbekend."
+                : `Geschatte nauwkeurigheid: ${Math.round(
+                  place.location.accuracy
+                )} meter.`}
+            </Text>
+
+            <Text style={styles.description}>
+              Vastgelegd op:{" "}
+              {new Date(place.location.capturedAt).toLocaleString("nl-NL")}
+            </Text>
+          </>
+        ) : (
+          <Text style={styles.description}>
+            Geen locatie toegevoegd.
+          </Text>
+        )}
+      </View>
+
+      {/* The photo feature renders the saved gallery */}
+      <PhotoGallery photos={place.photos} placeName={place.name} />
 
       <Button
-  title="Plek bewerken"
-  color="#126B65"
-  onPress={() =>
-    router.push({
-      pathname: "/edit",
-      params: { id: place.id },
-    })
-  }
-/>
+        title="Plek bewerken"
+        color="#126B65"
+        onPress={() =>
+          router.push({
+            pathname: "/edit",
+            params: { id: place.id },
+          })
+        }
+      />
 
-<Button
-  title="Plek verwijderen"
-  color="#9F3E37"
-  onPress={() => confirmDelete(place.id, place.name)}
-/>
+      <Button
+        title="Plek verwijderen"
+        color="#9F3E37"
+        onPress={() => confirmDelete(place.id, place.name)}
+      />
 
       <Button
         title="Terug naar overzicht"
@@ -174,6 +160,7 @@ export default function PlaceScreen() {
   );
 }
 
+// Styles for place details
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
@@ -205,13 +192,4 @@ const styles = StyleSheet.create({
     gap: 10,
   },
 
-  photoGallery: {
-  gap: 12,
-},
-photo: {
-  width: "100%",
-  height: 220,
-  borderRadius: 12,
-  resizeMode: "cover",
-},
 });
