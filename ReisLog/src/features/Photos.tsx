@@ -1,11 +1,12 @@
 // Imports
 import * as ImagePicker from "expo-image-picker";
 import { Directory, File, Paths } from "expo-file-system";
-import { useRef, useState, type RefObject } from "react";
+import { useState, type RefObject } from "react";
 import { Alert, Button, Image, StyleSheet, Text, View } from "react-native";
 import type { PlacePhoto } from "../lib/model";
 // Types shared by the photo feature and the edit screen
 type PhotoOptions = {
+  pickerBusy: RefObject<boolean>;
   saving: RefObject<boolean>;
   locationBusy: RefObject<boolean>;
   isSaving: boolean;
@@ -50,21 +51,27 @@ function cleanupPhotoFiles(photos: PlacePhoto[]) {
   }
 }
 // Photo state and actions: call this hook at the top level of EditScreen
-export function usePlacePhotos(initialPhotos: PlacePhoto[], options: PhotoOptions) {
+export function usePlacePhotos(initialPhotos: PlacePhoto[], {
+  saving: savingRef,
+  locationBusy: locationBusyRef,
+  pickerBusy: pickerBusyRef,
+  isSaving,
+  locating,
+}: PhotoOptions) {
   const [savedPhotos, setSavedPhotos] = useState(initialPhotos);
   const [selectedPhotos, setSelectedPhotos] = useState<ImagePicker.ImagePickerAsset[]>([]);
   const [pickingPhotos, setPickingPhotos] = useState(false);
-  const pickerBusy = useRef(false);
+
   function isBusy() {
-    return (options.saving.current ||
-      options.locationBusy.current ||
-      pickerBusy.current);
+    return (savingRef.current ||
+      locationBusyRef.current ||
+      pickerBusyRef.current);
   }
   // Select photos from the phone's library
   async function pickPhotos() {
     if (isBusy())
       return;
-    pickerBusy.current = true;
+    pickerBusyRef.current = true;
     setPickingPhotos(true);
     try {
       const result = await ImagePicker.launchImageLibraryAsync({
@@ -80,7 +87,7 @@ export function usePlacePhotos(initialPhotos: PlacePhoto[], options: PhotoOption
       Alert.alert("Foto's kiezen mislukt", "De fotobibliotheek kon niet worden geopend. Probeer opnieuw.");
     }
     finally {
-      pickerBusy.current = false;
+      pickerBusyRef.current = false;
       setPickingPhotos(false);
     }
   }
@@ -88,7 +95,7 @@ export function usePlacePhotos(initialPhotos: PlacePhoto[], options: PhotoOption
   async function takePhoto() {
     if (isBusy())
       return;
-    pickerBusy.current = true;
+    pickerBusyRef.current = true;
     setPickingPhotos(true);
     try {
       const permission = await ImagePicker.requestCameraPermissionsAsync();
@@ -110,7 +117,7 @@ export function usePlacePhotos(initialPhotos: PlacePhoto[], options: PhotoOption
       Alert.alert("Foto maken mislukt", "De camera kon niet worden gebruikt. Probeer opnieuw.");
     }
     finally {
-      pickerBusy.current = false;
+      pickerBusyRef.current = false;
       setPickingPhotos(false);
     }
   }
@@ -165,8 +172,7 @@ export function usePlacePhotos(initialPhotos: PlacePhoto[], options: PhotoOption
     savedPhotos,
     selectedPhotos,
     pickingPhotos,
-    pickerBusy,
-    disabled: pickingPhotos || options.isSaving || options.locating,
+    disabled: pickingPhotos || isSaving || locating,
     pickPhotos,
     takePhoto,
     removeSavedPhoto,
