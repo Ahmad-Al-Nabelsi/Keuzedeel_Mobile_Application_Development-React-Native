@@ -3,6 +3,10 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { usePlaces } from "../lib/store";
 import { normalizeName, uniqueNames } from "../lib/model";
 
+// Favorite shortcut UI and filtering live in the feature file
+import { FavoritesShortcut } from "../features/RatingsAndFavorites";
+
+// Show the saved country folders and feature shortcuts
 export default function HomeScreen() {
   const { places } = usePlaces();
   const countries = uniqueNames(places.map((place) => place.country));
@@ -28,6 +32,9 @@ export default function HomeScreen() {
       >
         <Text style={styles.buttonText}>+ Nieuwe plek bewaren</Text>
       </Pressable>
+
+      {/* Open the favorites feature without adding its logic to this screen */}
+      <FavoritesShortcut />
 
       <Text style={styles.heading}>Mijn landen</Text>
 
