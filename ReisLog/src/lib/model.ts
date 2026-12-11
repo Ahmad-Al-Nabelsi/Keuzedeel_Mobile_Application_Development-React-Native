@@ -27,6 +27,7 @@ export type PlaceLocation = {
   longitude: number;
   accuracy: number | null;
   capturedAt: number;
+  source?: "device" | "address";
 };
 
 export type Place = {
