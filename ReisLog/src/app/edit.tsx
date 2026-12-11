@@ -29,6 +29,9 @@ import { PhotoForm, usePlacePhotos, type PreparedPhotos } from "../features/Phot
 // Location feature: coordinates, address dialog and user actions
 import { LocationForm, LocationAddressDialog, usePlaceLocation } from "../features/Location";
 
+// Ratings and favorites: draft values and form controls
+import { RatingsAndFavoritesForm, useRatingsAndFavorites } from "../features/RatingsAndFavorites";
+
 // Route data and form state
 export default function EditScreen() {
   const { id } = useLocalSearchParams<{ id?: string }>();
@@ -53,6 +56,9 @@ export default function EditScreen() {
   );
 
   const [note, setNote] = useState(original?.note ?? "");
+
+  // Keep the rating and favorite changes in the form until the place is saved
+  const ratingsFeature = useRatingsAndFavorites(original);
 
   // Saving state and photo feature integration
   const [isSaving, setIsSaving] = useState(false);
@@ -107,6 +113,8 @@ export default function EditScreen() {
       kind,
       status,
       note: note.trim(),
+      rating: ratingsFeature.rating,
+      favorite: ratingsFeature.favorite,
       createdAt: original?.createdAt ?? now,
     };
 
@@ -289,6 +297,12 @@ export default function EditScreen() {
             </Pressable>
           ))}
         </View>
+
+        {/* Rating and favorite controls are defined in their feature file */}
+        <RatingsAndFavoritesForm
+          feature={ratingsFeature}
+          disabled={isSaving || locating || pickingPhotos}
+        />
 
         <Text style={styles.label}>Notities</Text>
         <TextInput
