@@ -52,14 +52,17 @@ export async function checkAddressLocation(
     return { status: "unknown" };
   }
 
-  if (
+if (
+  location.source !== "address" &&
+  (
     location.accuracy === null ||
     !Number.isFinite(location.accuracy) ||
     location.accuracy < 0 ||
     location.accuracy > 200
-  ) {
-    return { status: "unknown" };
-  }
+  )
+) {
+  return { status: "unknown" };
+}
 
   try {
     const permission =
@@ -104,7 +107,7 @@ export async function checkAddressLocation(
     const distance = distanceInMeters(location, found);
 
     const margin =
-      250 + location.accuracy + (addressAccuracy ?? 0);
+  250 + (location.accuracy ?? 0) + (addressAccuracy ?? 0);
 
     return {
       status: distance <= margin ? "near" : "far",

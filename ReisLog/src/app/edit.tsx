@@ -14,6 +14,7 @@ import {
   View,
   Alert,
   Image,
+  Modal,
 } from "react-native";
 import {
   placeTypes,
@@ -41,10 +42,21 @@ const { places, savePlace } = usePlaces();
 
 const original = places.find((place) => place.id === id);
 const saving = useRef(false);
+const suggestedAddress = useRef("");
 
 const [name, setName] = useState(original?.name ?? "");
 const [country, setCountry] = useState(original?.country ?? "");
 const [city, setCity] = useState(original?.city ?? "");
+
+const [addressDialogVisible, setAddressDialogVisible] = useState(false);
+const [detectedAddressInput, setDetectedAddressInput] = useState("");
+
+const addressDialogResolver = useRef<
+  ((value: string | undefined) => void) | null
+>(null);
+
+const addressDialogResult = useRef<string | undefined>(undefined);
+
 const [address, setAddress] = useState(original?.address ?? "");
 
 const [location, setLocation] = useState<PlaceLocation | undefined>(
@@ -284,6 +296,128 @@ function confirmRemoveLocation() {
   );
 }
 
+function completeAddressDialog() {
+  const resolve = addressDialogResolver.current;
+
+  addressDialogResolver.current = null;
+
+  if (resolve) {
+    resolve(addressDialogResult.current);
+  }
+}
+
+function closeAddressDialog(value: string | undefined) {
+  addressDialogResult.current = value;
+  setAddressDialogVisible(false);
+
+  if (Platform.OS !== "ios") {
+    completeAddressDialog();
+  }
+}
+
+async function getAddressForLocation(
+  candidate: PlaceLocation
+): Promise<string | undefined> {
+  let results: Location.LocationGeocodedAddress[] = [];
+
+  try {
+    results = await Location.reverseGeocodeAsync({
+      latitude: candidate.latitude,
+      longitude: candidate.longitude,
+    });
+  } catch (error) {
+    console.warn("Adres ophalen mislukt.", error);
+  }
+
+  const found = results.length === 1 ? results[0] : undefined;
+
+  const detectedAddress = found?.street?.trim()
+    ? [found.street.trim(), found.streetNumber?.trim()]
+        .filter(Boolean)
+        .join(" ")
+    : found?.formattedAddress?.trim() ?? "";
+
+  if (!detectedAddress) {
+    Alert.alert(
+      "Geen adres gevonden",
+      "Het adres kon niet worden opgehaald. Vul het handmatig in. Je huidige invoer blijft staan."
+    );
+
+    return address;
+  }
+
+return new Promise<string | undefined>((resolve) => {
+  addressDialogResolver.current = resolve;
+  addressDialogResult.current = undefined;
+
+suggestedAddress.current = detectedAddress;
+  setDetectedAddressInput(detectedAddress);
+  setAddressDialogVisible(true);
+});
+
+}
+
+async function resolveAddressLocation(
+  selectedAddress: string,
+  measuredLocation: PlaceLocation
+): Promise<PlaceLocation | undefined> {
+  const clean = (value: string) =>
+    value.trim().replace(/\s+/g, " ").toLowerCase();
+
+  if (clean(selectedAddress) === clean(suggestedAddress.current)) {
+    return measuredLocation;
+  }
+
+  if (!city.trim() || !country.trim()) {
+    Alert.alert(
+      "Land en stad ontbreken",
+      "Vul eerst Land en Stad in. Daarna kunnen we de locatie van het aangepaste adres zoeken."
+    );
+    return undefined;
+  }
+
+  try {
+    const fullAddress = [
+      selectedAddress.trim(),
+      city.trim(),
+      country.trim(),
+    ].join(", ");
+
+    const results = await Location.geocodeAsync(fullAddress);
+
+    if (results.length !== 1) {
+      Alert.alert(
+        "Adres niet duidelijk gevonden",
+        "Controleer het adres, de stad en het land. De eerdere gegevens blijven staan."
+      );
+      return undefined;
+    }
+
+    const found = results[0];
+
+    if (
+      !Number.isFinite(found.latitude) ||
+      !Number.isFinite(found.longitude)
+    ) {
+      throw new Error("Ongeldige coördinaten.");
+    }
+
+    return {
+      latitude: found.latitude,
+      longitude: found.longitude,
+      accuracy: found.accuracy ?? null,
+      capturedAt: Date.now(),
+      source: "address",
+    };
+  } catch {
+    Alert.alert(
+      "Adres zoeken mislukt",
+      "De locatie van het aangepaste adres kon niet worden opgehaald. De eerdere gegevens blijven staan."
+    );
+    return undefined;
+  }
+}
+
 async function captureLocation() {
   if (
     locationBusy.current ||
@@ -331,16 +465,32 @@ async function captureLocation() {
   capturedAt: position.timestamp,
 };
 
-const accepted = await confirmLocationAddress(
-  candidate,
-  address,
-  city,
-  country
+const proposedAddress = await getAddressForLocation(candidate);
+
+if (proposedAddress === undefined) return;
+
+const resolvedLocation = await resolveAddressLocation(
+  proposedAddress,
+  candidate
 );
 
+if (!resolvedLocation) return;
+
+const accepted =
+  resolvedLocation.source === "address"
+    ? true
+    : await confirmLocationAddress(
+        resolvedLocation,
+        proposedAddress,
+        city,
+        country
+      );
+
 if (accepted) {
-  setLocation(candidate);
+  setLocation(resolvedLocation);
+  setAddress(proposedAddress);
 }
+
   } catch {
     Alert.alert(
       "Locatie ophalen mislukt",
@@ -563,9 +713,9 @@ editable={!locating && !isSaving}
     </Text>
 
     <Text>
-      Het ingevulde adres blijft staan. Bij ophalen en opslaan
-vergelijken we het adres met de locatie. Deze controle
-is een schatting.
+      Bij het ophalen van de locatie vullen we het gevonden adres
+  in. Een bestaand adres vervangen we alleen na bevestiging.
+  Controleer het adres voordat je de plek opslaat.
     </Text>
   </View>
 ) : (
@@ -735,6 +885,64 @@ editable={!locating && !isSaving}
           onPress={() => router.back()}
         />
       </ScrollView>
+
+<Modal
+  visible={addressDialogVisible}
+  transparent
+  animationType="none"
+  onRequestClose={() => closeAddressDialog(undefined)}
+  onDismiss={completeAddressDialog}
+>
+  <KeyboardAvoidingView
+    style={styles.addressOverlay}
+    behavior={Platform.OS === "ios" ? "padding" : undefined}
+  >
+    <ScrollView
+      style={styles.addressWindow}
+      contentContainerStyle={styles.addressWindowContent}
+      keyboardShouldPersistTaps="handled"
+    >
+      
+      <Text style={styles.title}>
+  {address.trim() ? "Adres vervangen?" : "Adres invullen"}
+</Text>
+
+      <Text>Ingevuld: {address.trim() || "Nog geen adres"}</Text>
+
+      <Text style={styles.label}>Gevonden (aanpasbaar)</Text>
+
+      <TextInput
+        style={styles.input}
+        value={detectedAddressInput}
+        onChangeText={setDetectedAddressInput}
+        accessibilityLabel="Gevonden adres aanpassen"
+        placeholder="Straat en huisnummer"
+        maxLength={250}
+        autoFocus
+      />
+
+      <Text>
+        Controleer het gevonden adres en pas het indien nodig aan.
+      </Text>
+
+      <Button
+        title="Dit adres gebruiken"
+        color="#126B65"
+        disabled={!detectedAddressInput.trim()}
+        onPress={() =>
+          closeAddressDialog(detectedAddressInput.trim())
+        }
+      />
+
+      <Button
+        title="Annuleren"
+        color="#126B65"
+        onPress={() => closeAddressDialog(undefined)}
+      />
+    </ScrollView>
+  </KeyboardAvoidingView>
+</Modal>
+
     </KeyboardAvoidingView>
   );
 }
@@ -814,6 +1022,25 @@ photoPreview: {
 photoItem: {
   width: 120,
   gap: 6,
+},
+
+addressOverlay: {
+  flex: 1,
+  justifyContent: "center",
+  padding: 24,
+  backgroundColor: "rgba(0, 0, 0, 0.45)",
+},
+addressWindow: {
+  maxHeight: "85%",
+  width: "100%",
+  maxWidth: 420,
+  alignSelf: "center",
+  backgroundColor: "#FFFFFF",
+  borderRadius: 18,
+},
+addressWindowContent: {
+  padding: 20,
+  gap: 16,
 },
 
 });
