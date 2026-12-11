@@ -10,6 +10,7 @@ import {
 } from "react-native";
 // Photo rendering belongs to the photo feature
 import { PhotoGallery } from "../features/Photos";
+import { LocationDetails } from "../features/Location";
 import { usePlaces } from "../lib/store";
 
 // Find the selected place
@@ -98,38 +99,8 @@ export default function PlaceScreen() {
         </Text>
       </View>
 
-      <View style={styles.card}>
-        <Text style={styles.label}>Opgeslagen locatie</Text>
-
-        {place.location ? (
-          <>
-            <Text style={styles.description}>
-              Breedtegraad: {place.location.latitude.toFixed(6)}
-            </Text>
-
-            <Text style={styles.description}>
-              Lengtegraad: {place.location.longitude.toFixed(6)}
-            </Text>
-
-            <Text style={styles.description}>
-              {place.location.accuracy === null
-                ? "Nauwkeurigheid onbekend."
-                : `Geschatte nauwkeurigheid: ${Math.round(
-                  place.location.accuracy
-                )} meter.`}
-            </Text>
-
-            <Text style={styles.description}>
-              Vastgelegd op:{" "}
-              {new Date(place.location.capturedAt).toLocaleString("nl-NL")}
-            </Text>
-          </>
-        ) : (
-          <Text style={styles.description}>
-            Geen locatie toegevoegd.
-          </Text>
-        )}
-      </View>
+      {/* The location feature renders saved coordinates */}
+      <LocationDetails location={place.location} />
 
       {/* The photo feature renders the saved gallery */}
       <PhotoGallery photos={place.photos} placeName={place.name} />
