@@ -12,6 +12,7 @@ import {
 import { PhotoGallery } from "../features/Photos";
 import { LocationDetails } from "../features/Location";
 import { usePlaces } from "../lib/store";
+import { RatingsAndFavoritesDetails } from "../features/RatingsAndFavorites";
 
 // Find the selected place
 export default function PlaceScreen() {
@@ -98,6 +99,9 @@ export default function PlaceScreen() {
           {place.note || "Geen notities toegevoegd."}
         </Text>
       </View>
+
+      {/* The feature displays the saved rating and favorite status */}
+      <RatingsAndFavoritesDetails place={place} />
 
       {/* The location feature renders saved coordinates */}
       <LocationDetails location={place.location} />
