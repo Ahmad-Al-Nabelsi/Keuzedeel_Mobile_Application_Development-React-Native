@@ -5,6 +5,8 @@ import { normalizeName, uniqueNames } from "../lib/model";
 
 // Favorite shortcut UI and filtering live in the feature file
 import { FavoritesShortcut } from "../features/RatingsAndFavorites";
+// Search controls and matching logic live in the search feature
+import { SearchShortcut } from "../features/SearchFilterSort";
 
 // Show the saved country folders and feature shortcuts
 export default function HomeScreen() {
@@ -35,6 +37,7 @@ export default function HomeScreen() {
 
       {/* Open the favorites feature without adding its logic to this screen */}
       <FavoritesShortcut />
+      <SearchShortcut />
 
       <Text style={styles.heading}>Mijn landen</Text>
 
