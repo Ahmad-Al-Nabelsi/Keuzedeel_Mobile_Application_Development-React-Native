@@ -3,7 +3,7 @@ import { createContext, useContext, useRef, useState, type ReactNode } from "rea
 import { router, usePathname } from "expo-router";
 import { Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { usePlaces } from "../lib/store";
-import { normalizeName } from "../lib/model";
+import { normalizeName, uniqueNames } from "../lib/model";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 // Main destinations use the existing Expo Router routes
@@ -67,6 +67,7 @@ export function BottomNavigation() {
 type ManagementActions = {
   openPlaceMenu: (id: string) => void;
   openCityMenu: (country: string, city: string) => void;
+  openCountryMenu: (country: string) => void;
 };
 const ManagementContext = createContext<ManagementActions | null>(null);
 
@@ -78,7 +79,8 @@ export function useManagement() {
 
 function ManagementProvider({ children }: { children: ReactNode }) {
   const { places, removePlace } = usePlaces();
-  const { openCityMenu, cityDialog } = useCityManagement();
+  const { openFolderMenu: openCityMenu, folderDialog: cityDialog } = useFolderManagement("city");
+  const { openFolderMenu: openCountryMenu, folderDialog: countryDialog } = useFolderManagement("country");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [error, setError] = useState("");
@@ -129,9 +131,10 @@ function ManagementProvider({ children }: { children: ReactNode }) {
   }
 
   return (
-    <ManagementContext.Provider value={{ openPlaceMenu, openCityMenu }}>
+    <ManagementContext.Provider value={{ openPlaceMenu, openCityMenu, openCountryMenu }}>
       {children}
       {cityDialog}
+      {countryDialog}
       <Modal
         visible={Boolean(selectedPlace)}
         transparent
@@ -170,28 +173,38 @@ function ManagementProvider({ children }: { children: ReactNode }) {
   );
 }
 
-// Keep city menu state, form validation and actions together
-function useCityManagement() {
-  const { places, renameCity, removeCity } = usePlaces();
-  const [target, setTarget] = useState<{ country: string; city: string } | null>(null);
+// Share folder UI while keeping country and city actions distinct
+function useFolderManagement(kind: "country" | "city") {
+  const { places, renameCity, removeCity, renameCountry, removeCountry } = usePlaces();
+  const [target, setTarget] = useState<{ country: string; city?: string } | null>(null);
   const [mode, setMode] = useState<"menu" | "details" | "edit" | "delete">("menu");
   const [name, setName] = useState("");
   const [error, setError] = useState("");
   const pendingActionRef = useRef<(() => void) | null>(null);
   const savingRef = useRef(false);
-  const cityPlaces = target ? places.filter(place =>
+  const isCountry = kind === "country";
+  const label = isCountry ? "Land" : "Stad";
+  const nameLabel = isCountry ? "Landsnaam" : "Stadsnaam";
+  const targetName = isCountry ? target?.country : target?.city;
+  const folderPlaces = target ? places.filter(place =>
     normalizeName(place.country) === normalizeName(target.country) &&
-    normalizeName(place.city) === normalizeName(target.city)) : [];
+    (isCountry || normalizeName(place.city) === normalizeName(target.city ?? ""))) : [];
+  const cities = uniqueNames(folderPlaces.map(place => place.city));
 
-  function openCityMenu(country: string, city: string) {
+  function openFolderMenu(country: string, city?: string) {
+    if (!isCountry && !city) return;
+    const exists = places.some(place => normalizeName(place.country) === normalizeName(country) &&
+      (isCountry || normalizeName(place.city) === normalizeName(city ?? "")));
+    if (!exists) return;
     Keyboard.dismiss();
     pendingActionRef.current = null;
     setMode("menu");
-    setName(city);
+    setName(isCountry ? country : city ?? "");
     setError("");
     setTarget({ country, city });
   }
 
+  // Wait for the iOS modal to close before navigating to the folder
   function finishClosing() {
     const action = pendingActionRef.current;
     pendingActionRef.current = null;
@@ -210,61 +223,88 @@ function useCityManagement() {
     setMode(next);
   }
 
-  function openPlaces() {
+  function openFolder() {
     if (!target) return;
-    const params = { ...target };
-    closeMenu(() => router.push({ pathname: "/places", params }));
+    const { country, city } = target;
+    closeMenu(() => {
+      if (isCountry) router.push({ pathname: "/country", params: { country } });
+      else if (city) router.push({ pathname: "/places", params: { country, city } });
+    });
   }
 
+  // The store handles each group change in one database transaction
   function saveChange() {
     if (!target || savingRef.current) return;
+    if (mode !== "edit" && mode !== "delete") return;
     savingRef.current = true;
     try {
-      if (mode === "edit") renameCity(target.country, target.city, name);
-      else if (mode === "delete") removeCity(target.country, target.city);
-      else return;
+      if (isCountry) {
+        if (mode === "edit") renameCountry(target.country, name);
+        else removeCountry(target.country);
+      } else {
+        if (!target.city) throw new Error("Deze stad bestaat niet meer.");
+        if (mode === "edit") renameCity(target.country, target.city, name);
+        else removeCity(target.country, target.city);
+      }
       closeMenu();
     } catch (cause) {
-      setError(cause instanceof Error && (cause.message.startsWith("Vul ") ||
-        cause.message.startsWith("Deze stad")) ? cause.message :
-        "De wijziging kon niet worden opgeslagen. Probeer het opnieuw.");
+      const message = cause instanceof Error ? cause.message : "";
+      const validationError = message.startsWith("Vul ") || message.startsWith("Deze stad") ||
+        message.startsWith("Deze landsnaam") || message === "Dit land bestaat niet meer.";
+      setError(validationError ? message : "De wijziging kon niet worden opgeslagen. Probeer het opnieuw.");
     } finally {
       savingRef.current = false;
     }
   }
 
-  const titles = { menu: target?.city, details: "Stadsdetails", edit: "Stadsnaam wijzigen", delete: "Stad verwijderen?" };
-  const cityDialog = (
+  const titles = {
+    menu: targetName,
+    details: isCountry ? "Landdetails" : "Stadsdetails",
+    edit: nameLabel + " wijzigen",
+    delete: label + " verwijderen?",
+  };
+  const folderDialog = (
     <Modal visible={Boolean(target)} transparent animationType="fade"
       onRequestClose={() => closeMenu()} onDismiss={finishClosing}>
       <SafeAreaView style={menuStyles.backdrop}>
-        <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"} style={menuStyles.dialog}>
+        <KeyboardAvoidingView accessibilityViewIsModal
+          behavior={Platform.OS === "ios" ? "padding" : "height"} style={menuStyles.dialog}>
           <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={menuStyles.content}>
             <Text accessibilityRole="header" style={menuStyles.title}>{titles[mode]}</Text>
             {mode === "menu" && <>
-              <Text style={menuStyles.description}>{target?.country}</Text>
+              {!isCountry && <Text style={menuStyles.description}>{target?.country}</Text>}
               <MenuButton title="Details bekijken" onPress={() => changeMode("details")} />
               <MenuButton title="Bewerken" onPress={() => changeMode("edit")} />
               <MenuButton title="Verwijderen" destructive onPress={() => changeMode("delete")} />
             </>}
             {mode === "details" && <>
-              <Text style={menuStyles.description}>{target?.city} · {target?.country}</Text>
-              <Text style={menuStyles.description}>Opgeslagen plekken · {cityPlaces.length}</Text>
-              <Text style={menuStyles.description}>Bezocht · {cityPlaces.filter(place => place.status === "visited").length}</Text>
-              <Text style={menuStyles.description}>Favorieten · {cityPlaces.filter(place => place.favorite === true).length}</Text>
-              <MenuButton title="Plekken bekijken" onPress={openPlaces} />
+              <Text style={menuStyles.description}>{isCountry ? targetName : target?.city + " · " + target?.country}</Text>
+              {isCountry && <Text style={menuStyles.description}>Steden · {cities.length}</Text>}
+              <Text style={menuStyles.description}>Opgeslagen plekken · {folderPlaces.length}</Text>
+              <Text style={menuStyles.description}>Bezocht · {folderPlaces.filter(place => place.status === "visited").length}</Text>
+              <Text style={menuStyles.description}>Favorieten · {folderPlaces.filter(place => place.favorite === true).length}</Text>
+              <MenuButton title={isCountry ? "Steden bekijken" : "Plekken bekijken"} onPress={openFolder} />
             </>}
             {mode === "edit" && <>
-              <Text style={menuStyles.description}>De nieuwe stadsnaam geldt voor alle plekken in deze stad. Adressen en opgeslagen locaties blijven behouden.</Text>
-              <Text style={menuStyles.description}>Stadsnaam</Text>
-              <TextInput accessibilityLabel="Stadsnaam" value={name} onChangeText={setName}
+              <Text style={menuStyles.description}>
+                {isCountry
+                  ? "De nieuwe landsnaam geldt voor alle plekken in dit land. Stadsnamen, adressen en opgeslagen locaties blijven behouden."
+                  : "De nieuwe stadsnaam geldt voor alle plekken in deze stad. Adressen en opgeslagen locaties blijven behouden."}
+              </Text>
+              <Text style={menuStyles.description}>{nameLabel}</Text>
+              <TextInput accessibilityLabel={nameLabel} value={name} onChangeText={setName}
                 autoCapitalize="words" autoCorrect={false} returnKeyType="done"
-                onSubmitEditing={saveChange} style={cityStyles.input} />
+                onSubmitEditing={saveChange} style={folderStyles.input} />
               <MenuButton title="Naam opslaan" onPress={saveChange} />
             </>}
             {mode === "delete" && <>
-              <Text style={menuStyles.description}>Wil je “{target?.city}” in {target?.country} en alle {cityPlaces.length} bijbehorende plekken verwijderen? Dit kun je niet ongedaan maken.</Text>
-              <MenuButton title="Ja, stad en plekken verwijderen" destructive onPress={saveChange} />
+              <Text style={menuStyles.description}>
+                {isCountry
+                  ? "Wil je “" + targetName + "”, alle " + cities.length + " steden en alle " + folderPlaces.length + " bijbehorende plekken verwijderen? Dit kun je niet ongedaan maken."
+                  : "Wil je “" + targetName + "” in " + target?.country + " en alle " + folderPlaces.length + " bijbehorende plekken verwijderen? Dit kun je niet ongedaan maken."}
+              </Text>
+              <MenuButton title={isCountry ? "Ja, land en plekken verwijderen" : "Ja, stad en plekken verwijderen"}
+                destructive onPress={saveChange} />
             </>}
             {Boolean(error) && <Text accessibilityRole="alert" style={menuStyles.error}>{error}</Text>}
             <MenuButton title="Annuleren" onPress={() => closeMenu()} />
@@ -273,10 +313,10 @@ function useCityManagement() {
       </SafeAreaView>
     </Modal>
   );
-  return { openCityMenu, cityDialog };
+  return { openFolderMenu, folderDialog };
 }
 
-const cityStyles = StyleSheet.create({
+const folderStyles = StyleSheet.create({
   input: { borderWidth: 1, borderColor: "#CDD9D6", borderRadius: 12, padding: 14,
     fontSize: 16, minHeight: 48, color: "#183B4E", backgroundColor: "#FFFFFF" },
 });

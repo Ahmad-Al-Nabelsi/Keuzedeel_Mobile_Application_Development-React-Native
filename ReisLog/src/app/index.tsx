@@ -7,10 +7,13 @@ import { normalizeName, uniqueNames } from "../lib/model";
 import { FavoritesShortcut } from "../features/RatingsAndFavorites";
 // Search controls and matching logic live in the search feature
 import { SearchShortcut } from "../features/SearchFilterSort";
+// Country actions are owned by the management feature
+import { useManagement } from "../features/NavigationAndManagement";
 
 // Show the saved country folders and feature shortcuts
 export default function HomeScreen() {
   const { places } = usePlaces();
+  const { openCountryMenu } = useManagement();
   const countries = uniqueNames(places.map((place) => place.country));
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
@@ -60,6 +63,9 @@ export default function HomeScreen() {
         key={normalizeName(country)}
         accessibilityRole="button"
         accessibilityLabel={`Open ${country}`}
+        accessibilityHint="Houd ingedrukt voor opties."
+        delayLongPress={450}
+        onLongPress={() => openCountryMenu(country)}
         onPress={() =>
           router.push({
             pathname: "/country",
