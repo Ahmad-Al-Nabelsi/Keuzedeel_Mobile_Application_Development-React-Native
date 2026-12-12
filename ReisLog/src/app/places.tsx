@@ -1,5 +1,7 @@
 import { router, useLocalSearchParams } from "expo-router";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+// The feature owns the long-press menu and its actions
+import { useManagement } from "../features/NavigationAndManagement";
 import { normalizeName } from "../lib/model";
 import { usePlaces } from "../lib/store";
 
@@ -10,6 +12,7 @@ export default function PlacesScreen() {
   }>();
 
   const { places } = usePlaces();
+  const { openPlaceMenu } = useManagement();
 
   const cityPlaces = places
     .filter(
@@ -45,6 +48,9 @@ export default function PlacesScreen() {
             key={place.id}
             accessibilityRole="button"
             accessibilityLabel={`Bekijk ${place.name}`}
+            accessibilityHint="Houd ingedrukt voor opties."
+            delayLongPress={450}
+            onLongPress={() => openPlaceMenu(place.id)}
             onPress={() =>
               router.push({
                 pathname: "/place",
