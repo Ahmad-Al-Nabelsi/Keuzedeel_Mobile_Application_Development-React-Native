@@ -12,7 +12,15 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { normalizeName, type Place } from "../lib/model";
+import {
+  normalizeName,
+  placeTypes,
+  visitOptions,
+  type Place,
+  type PlaceType,
+  type PlaceRating,
+  type VisitStatus,
+} from "../lib/model";
 import { usePlaces } from "../lib/store";
 
 // Match every search word against the place name, country or city
@@ -28,12 +36,148 @@ export function searchPlaces(places: Place[], query: string): Place[] {
   });
 }
 
-// Keep only the query in state; derive results from the latest saved places
+// Supported filter values; "all" means that a filter is not active
+export type PlaceFilters = {
+  kind: PlaceType | "all";
+  status: VisitStatus | "all";
+  rating: PlaceRating | "all";
+};
+
+const ratingFilterValues: PlaceRating[] = [1, 2, 3, 4, 5];
+
+// Combine filters with AND; a rating filter selects an exact star count
+export function filterPlaces(places: Place[], filters: PlaceFilters): Place[] {
+  return places.filter((place) =>
+    (filters.kind === "all" || place.kind === filters.kind) &&
+    (filters.status === "all" || place.status === filters.status) &&
+    (filters.rating === "all" || place.rating === filters.rating)
+  );
+}
+
+// Keep search and filter choices in state; derive the visible places
 export function useSearchFilterSort(places: Place[]) {
   const [query, setQuery] = useState("");
-  const results = searchPlaces(places, query);
+  const [kindFilter, setKindFilter] = useState<PlaceFilters["kind"]>("all");
+  const [statusFilter, setStatusFilter] = useState<PlaceFilters["status"]>("all");
+  const [ratingFilter, setRatingFilter] = useState<PlaceFilters["rating"]>("all");
 
-  return { query, setQuery, results };
+  const filters: PlaceFilters = {
+    kind: kindFilter,
+    status: statusFilter,
+    rating: ratingFilter,
+  };
+  const hasActiveFilters =
+    kindFilter !== "all" || statusFilter !== "all" || ratingFilter !== "all";
+  const results = filterPlaces(searchPlaces(places, query), filters);
+
+  // Reset only filters; keep the entered search query
+  function clearFilters() {
+    setKindFilter("all");
+    setStatusFilter("all");
+    setRatingFilter("all");
+  }
+
+  return {
+    query, setQuery, filters, setKindFilter, setStatusFilter, setRatingFilter,
+    hasActiveFilters, clearFilters, results,
+  };
+}
+
+type SearchController = ReturnType<typeof useSearchFilterSort>;
+
+// Reusable choice button with a visible and accessible selected state
+function FilterChoice({ label, selected, onPress }: {
+  label: string;
+  selected: boolean;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ selected }}
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.filterChoice,
+        selected && styles.selectedFilter,
+        { opacity: pressed ? 0.7 : 1 },
+      ]}
+    >
+      <Text style={[styles.filterText, selected && styles.selectedFilterText]}>
+        {label}
+      </Text>
+    </Pressable>
+  );
+}
+
+// Filter controls stay in the same file as their state and filtering logic
+function PlaceFilterControls({ feature }: { feature: SearchController }) {
+  return (
+    <View style={styles.filterPanel}>
+      <Text style={styles.heading}>Filters</Text>
+
+      <Text style={styles.label}>Soort plek</Text>
+      <View style={styles.filterChoices}>
+        <FilterChoice
+          label="Alle soorten"
+          selected={feature.filters.kind === "all"}
+          onPress={() => feature.setKindFilter("all")}
+        />
+        {placeTypes.map((kind) => (
+          <FilterChoice
+            key={kind}
+            label={kind}
+            selected={feature.filters.kind === kind}
+            onPress={() => feature.setKindFilter(kind)}
+          />
+        ))}
+      </View>
+
+      <Text style={styles.label}>Bezoekstatus</Text>
+      <View style={styles.filterChoices}>
+        <FilterChoice
+          label="Alle statussen"
+          selected={feature.filters.status === "all"}
+          onPress={() => feature.setStatusFilter("all")}
+        />
+        {visitOptions.map((option) => (
+          <FilterChoice
+            key={option.value}
+            label={option.label}
+            selected={feature.filters.status === option.value}
+            onPress={() => feature.setStatusFilter(option.value)}
+          />
+        ))}
+      </View>
+
+      <Text style={styles.label}>Beoordeling</Text>
+      <View style={styles.filterChoices}>
+        <FilterChoice
+          label="Alle beoordelingen"
+          selected={feature.filters.rating === "all"}
+          onPress={() => feature.setRatingFilter("all")}
+        />
+        {ratingFilterValues.map((rating) => (
+          <FilterChoice
+            key={rating}
+            label={`${rating} sterren`}
+            selected={feature.filters.rating === rating}
+            onPress={() => feature.setRatingFilter(rating)}
+          />
+        ))}
+      </View>
+      <Text style={styles.description}>
+        Een gekozen beoordeling toont alleen plekken met dat aantal sterren.
+      </Text>
+
+      <Button
+        title="Filters wissen"
+        color="#126B65"
+        disabled={!feature.hasActiveFilters}
+        onPress={feature.clearFilters}
+      />
+    </View>
+  );
 }
 
 // Home shortcut for opening the search feature
@@ -55,7 +199,8 @@ export function SearchShortcut() {
 // Search screen and matching place cards
 export function SearchPlacesScreen() {
   const { places } = usePlaces();
-  const { query, setQuery, results } = useSearchFilterSort(places);
+  const searchFeature = useSearchFilterSort(places);
+  const { query, setQuery, results } = searchFeature;
 
   return (
     <KeyboardAvoidingView
@@ -91,6 +236,9 @@ export function SearchPlacesScreen() {
           />
         )}
 
+        {/* Search and filters are applied together */}
+        <PlaceFilterControls feature={searchFeature} />
+
         <Text style={styles.description}>Gevonden plekken · {results.length}</Text>
 
         {results.length === 0 ? (
@@ -101,7 +249,7 @@ export function SearchPlacesScreen() {
             <Text style={styles.description}>
               {places.length === 0
                 ? "Voeg eerst een plek toe via het overzicht."
-                : "Er zijn geen plekken die bij je zoekopdracht passen."}
+                : "Er zijn geen plekken die bij je zoekopdracht en filters passen."}
             </Text>
           </View>
         ) : (
@@ -139,8 +287,23 @@ export function SearchPlacesScreen() {
   );
 }
 
-// Styles for the shortcut, search input and result cards
+// Styles for search, filters, shortcuts and result cards
 const styles = StyleSheet.create({
+  filterPanel: { gap: 12 },
+  filterChoices: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  filterChoice: {
+    minHeight: 44,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    justifyContent: "center",
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "#CDD9D6",
+    backgroundColor: "#FFFFFF",
+  },
+  selectedFilter: { backgroundColor: "#126B65", borderColor: "#126B65" },
+  filterText: { fontSize: 14, color: "#183B4E" },
+  selectedFilterText: { color: "#FFFFFF" },
   screen: { flex: 1, backgroundColor: "#F6F4EF" },
   content: { padding: 24, gap: 16, paddingBottom: 40 },
   title: { fontSize: 30, fontWeight: "bold", color: "#183B4E" },
