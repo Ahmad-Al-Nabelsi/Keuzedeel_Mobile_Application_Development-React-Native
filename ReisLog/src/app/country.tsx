@@ -1,11 +1,14 @@
 import { router, useLocalSearchParams } from "expo-router";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+// Open the city menu without changing the normal tap action
+import { useManagement } from "../features/NavigationAndManagement";
 import { normalizeName, uniqueNames } from "../lib/model";
 import { usePlaces } from "../lib/store";
 
 export default function CountryScreen() {
   const { country = "" } = useLocalSearchParams<{ country?: string }>();
   const { places } = usePlaces();
+  const { openCityMenu } = useManagement();
 
   const countryPlaces = places.filter(
     (place) => normalizeName(place.country) === normalizeName(country)
@@ -40,6 +43,9 @@ export default function CountryScreen() {
               key={normalizeName(city)}
               accessibilityRole="button"
               accessibilityLabel={`Open ${city}`}
+              accessibilityHint="Houd ingedrukt voor opties."
+              delayLongPress={450}
+              onLongPress={() => openCityMenu(country, city)}
               onPress={() =>
                 router.push({
                   pathname: "/places",
