@@ -16,6 +16,8 @@ type PlaceContextValue = {
   removePlace: (id: string) => void;
   renameCity: (country: string, city: string, newName: string) => void;
   removeCity: (country: string, city: string) => void;
+  renameCountry: (country: string, newName: string) => void;
+  removeCountry: (country: string) => void;
 };
 
 const PlacesContext = createContext<PlaceContextValue | null>(null);
@@ -130,6 +132,43 @@ export function PlacesProvider({ children }: { children: ReactNode }) {
     setPlaces(next);
   }
 
+  // Rename every place in a country while preserving cities and other data
+  function renameCountry(country: string, newName: string) {
+    const name = newName.trim().replace(/\s+/g, " ");
+    if (!name) throw new Error("Vul een landsnaam in.");
+    const db = database.current;
+    if (!db) throw new Error("Opslag is niet beschikbaar.");
+    const belongsToCountry = (place: Place) => normalizeName(place.country) === normalizeName(country);
+    if (!currentPlaces.current.some(belongsToCountry)) throw new Error("Dit land bestaat niet meer.");
+    const duplicate = currentPlaces.current.some(place =>
+      normalizeName(place.country) === normalizeName(name) && !belongsToCountry(place));
+    if (duplicate) throw new Error("Deze landsnaam bestaat al. Kies een andere naam.");
+    const changed = currentPlaces.current.filter(belongsToCountry).map(place => ({ ...place, country: name }));
+    db.withTransactionSync(() => {
+      for (const place of changed) {
+        db.runSync("UPDATE places SET data = ? WHERE id = ?", JSON.stringify(place), place.id);
+      }
+    });
+    const next = currentPlaces.current.map(place => belongsToCountry(place) ? { ...place, country: name } : place);
+    currentPlaces.current = next;
+    setPlaces(next);
+  }
+
+  // Remove a country and its places together, or roll back the whole action
+  function removeCountry(country: string) {
+    const db = database.current;
+    if (!db) throw new Error("Opslag is niet beschikbaar.");
+    const removed = currentPlaces.current.filter(place => normalizeName(place.country) === normalizeName(country));
+    if (!removed.length) throw new Error("Dit land bestaat niet meer.");
+    db.withTransactionSync(() => {
+      for (const place of removed) db.runSync("DELETE FROM places WHERE id = ?", place.id);
+    });
+    const removedIds = new Set(removed.map(place => place.id));
+    const next = currentPlaces.current.filter(place => !removedIds.has(place.id));
+    currentPlaces.current = next;
+    setPlaces(next);
+  }
+
   if (error) {
     return (
       <View style={styles.center}>
@@ -160,7 +199,7 @@ export function PlacesProvider({ children }: { children: ReactNode }) {
   }
 
   return (
-    <PlacesContext.Provider value={{ places, savePlace, removePlace, renameCity, removeCity }}>
+    <PlacesContext.Provider value={{ places, savePlace, removePlace, renameCity, removeCity, renameCountry, removeCountry }}>
       {children}
     </PlacesContext.Provider>
   );
