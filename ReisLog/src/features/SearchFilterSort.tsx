@@ -22,6 +22,8 @@ import {
   type VisitStatus,
 } from "../lib/model";
 import { usePlaces } from "../lib/store";
+// Reuse the shared menu instead of duplicating place actions
+import { useManagement } from "./NavigationAndManagement";
 
 // Match every search word against the place name, country or city
 export function searchPlaces(places: Place[], query: string): Place[] {
@@ -267,6 +269,7 @@ export function SearchShortcut() {
 // Search screen and matching place cards
 export function SearchPlacesScreen() {
   const { places } = usePlaces();
+  const { openPlaceMenu } = useManagement();
   const searchFeature = useSearchFilterSort(places);
   const { query, setQuery, results } = searchFeature;
 
@@ -327,6 +330,9 @@ export function SearchPlacesScreen() {
               key={place.id}
               accessibilityRole="button"
               accessibilityLabel={`Open ${place.name} in ${place.city}`}
+              accessibilityHint="Houd ingedrukt voor opties."
+              delayLongPress={450}
+              onLongPress={() => openPlaceMenu(place.id)}
               onPress={() =>
                 router.push({ pathname: "/place", params: { id: place.id } })
               }
