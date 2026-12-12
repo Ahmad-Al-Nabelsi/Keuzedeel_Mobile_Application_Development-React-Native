@@ -8,12 +8,14 @@ import {
 } from "react";
 import { ActivityIndicator, Button, StyleSheet, Text, View } from "react-native";
 import { openDatabaseSync, type SQLiteDatabase } from "expo-sqlite";
-import type { Place } from "./model";
+import { normalizeName, type Place } from "./model";
 
 type PlaceContextValue = {
   places: Place[];
   savePlace: (place: Place) => void;
   removePlace: (id: string) => void;
+  renameCity: (country: string, city: string, newName: string) => void;
+  removeCity: (country: string, city: string) => void;
 };
 
 const PlacesContext = createContext<PlaceContextValue | null>(null);
@@ -89,6 +91,45 @@ export function PlacesProvider({ children }: { children: ReactNode }) {
     setPlaces(nextPlaces);
   }
 
+  // Save a city change as one transaction before updating the screen
+  function renameCity(country: string, city: string, newName: string) {
+    const name = newName.trim().replace(/\s+/g, " ");
+    if (!name) throw new Error("Vul een stadsnaam in.");
+    const db = database.current;
+    if (!db) throw new Error("Opslag is niet beschikbaar.");
+    const sameCountry = (place: Place) => normalizeName(place.country) === normalizeName(country);
+    const belongsToCity = (place: Place) => sameCountry(place) && normalizeName(place.city) === normalizeName(city);
+    if (!currentPlaces.current.some(belongsToCity)) throw new Error("Deze stad bestaat niet meer.");
+    const duplicate = currentPlaces.current.some(place => sameCountry(place) &&
+      normalizeName(place.city) === normalizeName(name) && !belongsToCity(place));
+    if (duplicate) throw new Error("Deze stadsnaam bestaat al in dit land. Kies een andere naam.");
+    const changed = currentPlaces.current.filter(belongsToCity).map(place => ({ ...place, city: name }));
+    db.withTransactionSync(() => {
+      for (const place of changed) {
+        db.runSync("UPDATE places SET data = ? WHERE id = ?", JSON.stringify(place), place.id);
+      }
+    });
+    const next = currentPlaces.current.map(place => belongsToCity(place) ? { ...place, city: name } : place);
+    currentPlaces.current = next;
+    setPlaces(next);
+  }
+
+  // Delete only the selected city within the selected country
+  function removeCity(country: string, city: string) {
+    const db = database.current;
+    if (!db) throw new Error("Opslag is niet beschikbaar.");
+    const removed = currentPlaces.current.filter(place =>
+      normalizeName(place.country) === normalizeName(country) && normalizeName(place.city) === normalizeName(city));
+    if (!removed.length) throw new Error("Deze stad bestaat niet meer.");
+    db.withTransactionSync(() => {
+      for (const place of removed) db.runSync("DELETE FROM places WHERE id = ?", place.id);
+    });
+    const removedIds = new Set(removed.map(place => place.id));
+    const next = currentPlaces.current.filter(place => !removedIds.has(place.id));
+    currentPlaces.current = next;
+    setPlaces(next);
+  }
+
   if (error) {
     return (
       <View style={styles.center}>
@@ -119,7 +160,7 @@ export function PlacesProvider({ children }: { children: ReactNode }) {
   }
 
   return (
-    <PlacesContext.Provider value={{ places, savePlace, removePlace }}>
+    <PlacesContext.Provider value={{ places, savePlace, removePlace, renameCity, removeCity }}>
       {children}
     </PlacesContext.Provider>
   );

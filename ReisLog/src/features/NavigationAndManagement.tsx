@@ -1,8 +1,9 @@
 // Imports
 import { createContext, useContext, useRef, useState, type ReactNode } from "react";
 import { router, usePathname } from "expo-router";
-import { Keyboard, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { usePlaces } from "../lib/store";
+import { normalizeName } from "../lib/model";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 // Main destinations use the existing Expo Router routes
@@ -63,7 +64,10 @@ export function BottomNavigation() {
 }
 
 // Share place actions with the screens inside AppNavigation
-type ManagementActions = { openPlaceMenu: (id: string) => void };
+type ManagementActions = {
+  openPlaceMenu: (id: string) => void;
+  openCityMenu: (country: string, city: string) => void;
+};
 const ManagementContext = createContext<ManagementActions | null>(null);
 
 export function useManagement() {
@@ -74,6 +78,7 @@ export function useManagement() {
 
 function ManagementProvider({ children }: { children: ReactNode }) {
   const { places, removePlace } = usePlaces();
+  const { openCityMenu, cityDialog } = useCityManagement();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [error, setError] = useState("");
@@ -124,8 +129,9 @@ function ManagementProvider({ children }: { children: ReactNode }) {
   }
 
   return (
-    <ManagementContext.Provider value={{ openPlaceMenu }}>
+    <ManagementContext.Provider value={{ openPlaceMenu, openCityMenu }}>
       {children}
+      {cityDialog}
       <Modal
         visible={Boolean(selectedPlace)}
         transparent
@@ -163,6 +169,117 @@ function ManagementProvider({ children }: { children: ReactNode }) {
     </ManagementContext.Provider>
   );
 }
+
+// Keep city menu state, form validation and actions together
+function useCityManagement() {
+  const { places, renameCity, removeCity } = usePlaces();
+  const [target, setTarget] = useState<{ country: string; city: string } | null>(null);
+  const [mode, setMode] = useState<"menu" | "details" | "edit" | "delete">("menu");
+  const [name, setName] = useState("");
+  const [error, setError] = useState("");
+  const pendingActionRef = useRef<(() => void) | null>(null);
+  const savingRef = useRef(false);
+  const cityPlaces = target ? places.filter(place =>
+    normalizeName(place.country) === normalizeName(target.country) &&
+    normalizeName(place.city) === normalizeName(target.city)) : [];
+
+  function openCityMenu(country: string, city: string) {
+    Keyboard.dismiss();
+    pendingActionRef.current = null;
+    setMode("menu");
+    setName(city);
+    setError("");
+    setTarget({ country, city });
+  }
+
+  function finishClosing() {
+    const action = pendingActionRef.current;
+    pendingActionRef.current = null;
+    action?.();
+  }
+
+  function closeMenu(afterClose?: () => void) {
+    Keyboard.dismiss();
+    pendingActionRef.current = afterClose ?? null;
+    setTarget(null);
+    if (Platform.OS !== "ios") finishClosing();
+  }
+
+  function changeMode(next: typeof mode) {
+    setError("");
+    setMode(next);
+  }
+
+  function openPlaces() {
+    if (!target) return;
+    const params = { ...target };
+    closeMenu(() => router.push({ pathname: "/places", params }));
+  }
+
+  function saveChange() {
+    if (!target || savingRef.current) return;
+    savingRef.current = true;
+    try {
+      if (mode === "edit") renameCity(target.country, target.city, name);
+      else if (mode === "delete") removeCity(target.country, target.city);
+      else return;
+      closeMenu();
+    } catch (cause) {
+      setError(cause instanceof Error && (cause.message.startsWith("Vul ") ||
+        cause.message.startsWith("Deze stad")) ? cause.message :
+        "De wijziging kon niet worden opgeslagen. Probeer het opnieuw.");
+    } finally {
+      savingRef.current = false;
+    }
+  }
+
+  const titles = { menu: target?.city, details: "Stadsdetails", edit: "Stadsnaam wijzigen", delete: "Stad verwijderen?" };
+  const cityDialog = (
+    <Modal visible={Boolean(target)} transparent animationType="fade"
+      onRequestClose={() => closeMenu()} onDismiss={finishClosing}>
+      <SafeAreaView style={menuStyles.backdrop}>
+        <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"} style={menuStyles.dialog}>
+          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={menuStyles.content}>
+            <Text accessibilityRole="header" style={menuStyles.title}>{titles[mode]}</Text>
+            {mode === "menu" && <>
+              <Text style={menuStyles.description}>{target?.country}</Text>
+              <MenuButton title="Details bekijken" onPress={() => changeMode("details")} />
+              <MenuButton title="Bewerken" onPress={() => changeMode("edit")} />
+              <MenuButton title="Verwijderen" destructive onPress={() => changeMode("delete")} />
+            </>}
+            {mode === "details" && <>
+              <Text style={menuStyles.description}>{target?.city} · {target?.country}</Text>
+              <Text style={menuStyles.description}>Opgeslagen plekken · {cityPlaces.length}</Text>
+              <Text style={menuStyles.description}>Bezocht · {cityPlaces.filter(place => place.status === "visited").length}</Text>
+              <Text style={menuStyles.description}>Favorieten · {cityPlaces.filter(place => place.favorite === true).length}</Text>
+              <MenuButton title="Plekken bekijken" onPress={openPlaces} />
+            </>}
+            {mode === "edit" && <>
+              <Text style={menuStyles.description}>De nieuwe stadsnaam geldt voor alle plekken in deze stad. Adressen en opgeslagen locaties blijven behouden.</Text>
+              <Text style={menuStyles.description}>Stadsnaam</Text>
+              <TextInput accessibilityLabel="Stadsnaam" value={name} onChangeText={setName}
+                autoCapitalize="words" autoCorrect={false} returnKeyType="done"
+                onSubmitEditing={saveChange} style={cityStyles.input} />
+              <MenuButton title="Naam opslaan" onPress={saveChange} />
+            </>}
+            {mode === "delete" && <>
+              <Text style={menuStyles.description}>Wil je “{target?.city}” in {target?.country} en alle {cityPlaces.length} bijbehorende plekken verwijderen? Dit kun je niet ongedaan maken.</Text>
+              <MenuButton title="Ja, stad en plekken verwijderen" destructive onPress={saveChange} />
+            </>}
+            {Boolean(error) && <Text accessibilityRole="alert" style={menuStyles.error}>{error}</Text>}
+            <MenuButton title="Annuleren" onPress={() => closeMenu()} />
+          </ScrollView>
+        </KeyboardAvoidingView>
+      </SafeAreaView>
+    </Modal>
+  );
+  return { openCityMenu, cityDialog };
+}
+
+const cityStyles = StyleSheet.create({
+  input: { borderWidth: 1, borderColor: "#CDD9D6", borderRadius: 12, padding: 14,
+    fontSize: 16, minHeight: 48, color: "#183B4E", backgroundColor: "#FFFFFF" },
+});
 
 // Reuse accessible buttons for the menu and the delete confirmation
 function MenuButton({ title, onPress, destructive = false }: {
