@@ -54,12 +54,52 @@ export function filterPlaces(places: Place[], filters: PlaceFilters): Place[] {
   );
 }
 
-// Keep search and filter choices in state; derive the visible places
+// Sort choices and their visible labels
+const sortOptions = [
+  { value: "name-asc", label: "Naam A–Z" },
+  { value: "name-desc", label: "Naam Z–A" },
+  { value: "rating-desc", label: "Beoordeling hoog–laag" },
+  { value: "rating-asc", label: "Beoordeling laag–hoog" },
+] as const;
+
+export type PlaceSortOrder = (typeof sortOptions)[number]["value"];
+
+// Sort a copy so the order of the shared store is never changed
+export function sortPlaces(places: Place[], order: PlaceSortOrder): Place[] {
+  function compareNames(first: Place, second: Place): number {
+    return first.name.localeCompare(second.name, "nl", {
+      sensitivity: "base",
+      numeric: true,
+    }) || first.id.localeCompare(second.id);
+  }
+
+  return [...places].sort((first, second) => {
+    if (order === "name-asc") return compareNames(first, second);
+    if (order === "name-desc") return compareNames(second, first);
+
+    // Unrated places come last in both rating directions
+    if (first.rating === undefined && second.rating === undefined) {
+      return compareNames(first, second);
+    }
+    if (first.rating === undefined) return 1;
+    if (second.rating === undefined) return -1;
+
+    const difference = order === "rating-desc"
+      ? second.rating - first.rating
+      : first.rating - second.rating;
+
+    // Equal ratings are ordered by name for predictable results
+    return difference || compareNames(first, second);
+  });
+}
+
+// Keep search, filters and sorting in state; derive the visible places
 export function useSearchFilterSort(places: Place[]) {
   const [query, setQuery] = useState("");
   const [kindFilter, setKindFilter] = useState<PlaceFilters["kind"]>("all");
   const [statusFilter, setStatusFilter] = useState<PlaceFilters["status"]>("all");
   const [ratingFilter, setRatingFilter] = useState<PlaceFilters["rating"]>("all");
+  const [sortOrder, setSortOrder] = useState<PlaceSortOrder>("name-asc");
 
   const filters: PlaceFilters = {
     kind: kindFilter,
@@ -68,7 +108,11 @@ export function useSearchFilterSort(places: Place[]) {
   };
   const hasActiveFilters =
     kindFilter !== "all" || statusFilter !== "all" || ratingFilter !== "all";
-  const results = filterPlaces(searchPlaces(places, query), filters);
+  // Apply the selected order only after searching and filtering
+  const results = sortPlaces(
+    filterPlaces(searchPlaces(places, query), filters),
+    sortOrder
+  );
 
   // Reset only filters; keep the entered search query
   function clearFilters() {
@@ -79,7 +123,7 @@ export function useSearchFilterSort(places: Place[]) {
 
   return {
     query, setQuery, filters, setKindFilter, setStatusFilter, setRatingFilter,
-    hasActiveFilters, clearFilters, results,
+    hasActiveFilters, clearFilters, sortOrder, setSortOrder, results,
   };
 }
 
@@ -160,7 +204,7 @@ function PlaceFilterControls({ feature }: { feature: SearchController }) {
         {ratingFilterValues.map((rating) => (
           <FilterChoice
             key={rating}
-            label={`${rating} sterren`}
+            label={rating === 1 ? "1 ster" : `${rating} sterren`}
             selected={feature.filters.rating === rating}
             onPress={() => feature.setRatingFilter(rating)}
           />
@@ -176,6 +220,30 @@ function PlaceFilterControls({ feature }: { feature: SearchController }) {
         disabled={!feature.hasActiveFilters}
         onPress={feature.clearFilters}
       />
+    </View>
+  );
+}
+
+// Sorting controls use the same choice buttons as the filters
+function PlaceSortControls({ feature }: { feature: SearchController }) {
+  return (
+    <View style={styles.filterPanel}>
+      <Text style={styles.heading}>Sorteren</Text>
+      <View style={styles.filterChoices}>
+        {sortOptions.map((option) => (
+          <FilterChoice
+            key={option.value}
+            label={option.label}
+            selected={feature.sortOrder === option.value}
+            onPress={() => feature.setSortOrder(option.value)}
+          />
+        ))}
+      </View>
+      {(feature.sortOrder === "rating-asc" || feature.sortOrder === "rating-desc") && (
+        <Text style={styles.description}>
+          Plekken zonder beoordeling staan onderaan.
+        </Text>
+      )}
     </View>
   );
 }
@@ -238,6 +306,7 @@ export function SearchPlacesScreen() {
 
         {/* Search and filters are applied together */}
         <PlaceFilterControls feature={searchFeature} />
+        <PlaceSortControls feature={searchFeature} />
 
         <Text style={styles.description}>Gevonden plekken · {results.length}</Text>
 
@@ -287,7 +356,7 @@ export function SearchPlacesScreen() {
   );
 }
 
-// Styles for search, filters, shortcuts and result cards
+// Styles for search, filtering, sorting and result cards
 const styles = StyleSheet.create({
   filterPanel: { gap: 12 },
   filterChoices: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
