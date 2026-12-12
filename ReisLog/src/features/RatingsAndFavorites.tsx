@@ -3,6 +3,8 @@ import { useState } from "react";
 import { Button, Pressable, ScrollView, StyleSheet, Switch, Text, View } from "react-native";
 import { router } from "expo-router";
 import { usePlaces } from "../lib/store";
+// Reuse the shared menu instead of duplicating place actions
+import { useManagement } from "./NavigationAndManagement";
 import type { Place, PlaceRating } from "../lib/model";
 
 // Rating choices accepted by the shared place model
@@ -143,6 +145,7 @@ export function FavoritesShortcut() {
 // Favorites screen: read the shared store so the list stays up to date
 export function FavoritePlacesScreen() {
   const { places } = usePlaces();
+  const { openPlaceMenu } = useManagement();
   const favorites = getFavoritePlaces(places);
 
   return (
@@ -173,6 +176,9 @@ export function FavoritePlacesScreen() {
             key={place.id}
             accessibilityRole="button"
             accessibilityLabel={`Open ${place.name} in ${place.city}`}
+            accessibilityHint="Houd ingedrukt voor opties."
+            delayLongPress={450}
+            onLongPress={() => openPlaceMenu(place.id)}
             onPress={() =>
               router.push({
                 pathname: "/place",
